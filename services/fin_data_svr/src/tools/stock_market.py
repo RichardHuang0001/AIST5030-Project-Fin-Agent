@@ -11,17 +11,6 @@ from src.formatting.markdown_formatter import format_df_to_markdown
 logger = logging.getLogger(__name__)
 
 
-def _preview_dataframe(df) -> dict:
-    """提取结果预览，帮助确认工具是否真实执行。"""
-    if df is None or getattr(df, "empty", True):
-        return {}
-    row = df.iloc[0].to_dict()
-    preview = {}
-    for key, value in list(row.items())[:6]:
-        preview[key] = value
-    return preview
-
-
 def safe_data_fetch(
     func_name: str,
     data_source_func: Callable,
@@ -41,23 +30,11 @@ def safe_data_fetch(
         Markdown格式的数据表格或错误消息
     """
     try:
-        logger.info(
-            "Tool '%s' invoking data source with args=%s kwargs=%s",
-            func_name,
-            args,
-            kwargs,
-        )
         # 调用数据源函数
         df = data_source_func(*args, **kwargs)
         
         # 格式化结果
-        logger.info(
-            "Tool '%s' executed successfully: rows=%s, columns=%s, first_row_preview=%s",
-            func_name,
-            len(df.index),
-            list(df.columns),
-            _preview_dataframe(df),
-        )
+        logger.info(f"Successfully retrieved data for {func_name}, formatting to Markdown.")
         return format_df_to_markdown(df)
         
     except NoDataFoundError as e:
@@ -96,10 +73,10 @@ def register_stock_market_tools(app: FastMCP, active_data_source: FinancialDataS
         fields: Optional[List[str]] = None,
     ) -> str:
         """
-        获取中国A股股票的历史K线（OHLCV）数据
+        获取股票历史K线（OHLCV）数据。
 
         参数:
-            code: Baostock格式的股票代码（例如：'sh.600000', 'sz.000001'）
+            code: A 股如 'sh.600000'、'sz.000001'；港股如 '0700.HK'；美股如 'AAPL'（非 sh./sz. 走 yfinance）
             start_date: 开始日期，格式为'YYYY-MM-DD'
             end_date: 结束日期，格式为'YYYY-MM-DD'
             frequency: 数据频率。有效选项（来自Baostock）：
@@ -151,10 +128,10 @@ def register_stock_market_tools(app: FastMCP, active_data_source: FinancialDataS
     @app.tool()
     def get_stock_basic_info(code: str, fields: Optional[List[str]] = None) -> str:
         """
-        获取给定中国A股股票的基本信息
+        获取股票基本信息（A 股 Baostock；港股/美股 yfinance）。
 
         参数:
-            code: Baostock格式的股票代码（例如：'sh.600000', 'sz.000001'）
+            code: 'sh.600000'、'0700.HK'、'AAPL' 等
             fields: 可选列表，用于从可用的基本信息中选择特定列
                     （例如：['code', 'code_name', 'industry', 'listingDate']）
                     如果为None或空，返回Baostock中所有可用的基本信息列
@@ -176,10 +153,10 @@ def register_stock_market_tools(app: FastMCP, active_data_source: FinancialDataS
     @app.tool()
     def get_dividend_data(code: str, year: str, year_type: str = "report") -> str:
         """
-        获取给定股票代码和年份的分红信息
+        获取分红记录（A 股 Baostock；港股/美股按日历史分红，year 过滤年份）。
 
         参数:
-            code: Baostock格式的股票代码（例如：'sh.600000', 'sz.000001'）
+            code: A 股或港美股代码
             year: 查询年份（例如：'2023'）
             year_type: 年份类型。有效选项（来自Baostock）：
                          'report': 预案公告年份
@@ -212,11 +189,10 @@ def register_stock_market_tools(app: FastMCP, active_data_source: FinancialDataS
     @app.tool()
     def get_adjust_factor_data(code: str, start_date: str, end_date: str) -> str:
         """
-        获取给定股票代码和日期范围的复权因子数据
-        使用Baostock的"涨跌幅复权算法"因子。用于计算复权价格
+        获取复权因子（仅 A 股 Baostock）。港股/美股不支持该接口，请用 K 线或公司行动数据。
 
         参数:
-            code: Baostock格式的股票代码（例如：'sh.600000', 'sz.000001'）
+            code: 股票代码
             start_date: 开始日期，格式为'YYYY-MM-DD'
             end_date: 结束日期，格式为'YYYY-MM-DD'
 

@@ -63,26 +63,37 @@ def register_market_overview_tools(app: FastMCP, active_data_source: FinancialDa
     """
 
     @app.tool()
-    def get_trade_dates(start_date: Optional[str] = None, end_date: Optional[str] = None) -> str:
+    def get_trade_dates(
+        start_date: Optional[str] = None,
+        end_date: Optional[str] = None,
+        exchange: Optional[str] = None,
+    ) -> str:
         """
-        获取指定范围内的交易日信息
+        获取指定范围内的交易日信息。
 
         参数:
-            start_date: 可选的开始日期，格式为'YYYY-MM-DD'。如果为None，默认为2015-01-01
-            end_date: 可选的结束日期，格式为'YYYY-MM-DD'。如果为None，默认为当前日期
+            start_date: 开始日期 'YYYY-MM-DD'；默认 2015-01-01（A 股）或由数据源默认
+            end_date: 结束日期 'YYYY-MM-DD'；默认当前日期
+            exchange: 日历。None / CN / SSE / SZSE 表示 A 股（Baostock）；
+                      港股 'XHKG' 或 'HKEX'；美股 'XNYS'（纽交所）、'XNAS'（纳斯达克）
 
         返回:
-            指示范围内每个日期是否为交易日（1）或非交易日（0）的Markdown表格
+            每行一日，is_trading_day 为 '1' 或 '0' 的 Markdown 表
         """
         logger.info(
-            f"Tool 'get_trade_dates' called for range {start_date or 'default'} to {end_date or 'default'}")
-        
+            "Tool 'get_trade_dates' called range %s to %s exchange=%s",
+            start_date or "default",
+            end_date or "default",
+            exchange or "A_share",
+        )
+
         return safe_market_data_fetch(
             "get_trade_dates",
             active_data_source.get_trade_dates,
             "交易日",
             start_date=start_date,
-            end_date=end_date
+            end_date=end_date,
+            exchange=exchange,
         )
 
     @app.tool()

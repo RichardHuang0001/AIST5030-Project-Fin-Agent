@@ -7,7 +7,7 @@ from typing import Optional
 
 from mcp.server.fastmcp import FastMCP
 from src.data_source_interface import FinancialDataSource
-from src.tools.base import call_index_constituent_tool
+from src.tools.base import call_index_constituent_tool, safe_data_source_call
 
 logger = logging.getLogger(__name__)
 
@@ -24,29 +24,27 @@ def register_index_tools(app: FastMCP, active_data_source: FinancialDataSource):
     @app.tool()
     def get_stock_industry(code: Optional[str] = None, date: Optional[str] = None) -> str:
         """
-        获取指定股票或指定日期所有股票的行业分类数据
+        获取行业分类数据。
 
         参数:
-            code: 可选的股票代码（例如：'sh.600000'）。如果为None，则获取所有股票的数据
-            date: 可选的日期，格式为'YYYY-MM-DD'。如果为None，则使用最新可用日期
+            code: A 股如 'sh.600000'；港股/美股如 '0700.HK'、'AAPL'（港美必须带 code，不支持全市场）。
+            date: 可选，A 股 Baostock 查询日期 'YYYY-MM-DD'；港美股忽略。
 
         返回:
-            包含行业分类数据的Markdown表格或错误消息
+            行业分类 Markdown 表或错误信息
         """
-        log_msg = f"Tool 'get_stock_industry' called for code={code or 'all'}, date={date or 'latest'}"
-        logger.info(log_msg)
-        try:
-            # 如果需要，可以添加日期验证
-            df = active_data_source.get_stock_industry(code=code, date=date)
-            logger.info(
-                f"Successfully retrieved industry data for {code or 'all'}, {date or 'latest'}.")
-            from src.formatting.markdown_formatter import format_df_to_markdown
-            return format_df_to_markdown(df)
-
-        except Exception as e:
-            logger.exception(
-                f"Exception processing get_stock_industry: {e}")
-            return f"Error: An unexpected error occurred: {e}"
+        logger.info(
+            "Tool 'get_stock_industry' called for code=%s, date=%s",
+            code or "all",
+            date or "latest",
+        )
+        return safe_data_source_call(
+            "get_stock_industry",
+            active_data_source.get_stock_industry,
+            "行业",
+            code=code,
+            date=date,
+        )
 
     @app.tool()
     def get_sz50_stocks(date: Optional[str] = None) -> str:
@@ -100,4 +98,22 @@ def register_index_tools(app: FastMCP, active_data_source: FinancialDataSource):
             active_data_source.get_zz500_stocks,
             "中证500",
             date
+        )
+
+    @app.tool()
+    def get_index_constituents(symbol: str) -> str:
+        """
+        获取港股恒生或美股标普500成分股列表（非 A 股 CSI 指数；A 股请用 get_hs300_stocks 等）。
+
+        参数:
+            symbol: '^HSI' 或 'HSI'（恒生指数）；'SPY'、'^GSPC'、'SP500'（标普500，数据来自公开维基表）
+
+        返回:
+            成分股 Markdown 表；恒生成分依赖 akshare，请确保已安装。
+        """
+        return safe_data_source_call(
+            "get_index_constituents",
+            active_data_source.get_index_constituents,
+            "指数成分",
+            symbol=symbol,
         )

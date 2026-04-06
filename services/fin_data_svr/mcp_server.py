@@ -8,7 +8,7 @@ from dotenv import load_dotenv
 
 # Import the interface and the concrete implementation
 from src.data_source_interface import FinancialDataSource
-from src.baostock_data_source import BaostockDataSource
+from src.multi_market_data_source import MultiMarketDataSource
 from src.utils import setup_logging
 
 # 导入各模块工具的注册函数
@@ -20,6 +20,7 @@ from src.tools.macroeconomic import register_macroeconomic_tools
 from src.tools.date_utils import register_date_utils_tools
 from src.tools.analysis import register_analysis_tools
 from src.tools.news_crawler import register_news_crawler_tools
+from src.tools.macroeconomic_hk_us import register_hk_us_macroeconomic_tools
 
 # --- Logging Setup ---
 # Call the setup function from utils
@@ -30,7 +31,7 @@ logger = logging.getLogger(__name__)
 
 # --- Dependency Injection ---
 # Instantiate the data source - easy to swap later if needed
-active_data_source: FinancialDataSource = BaostockDataSource()
+active_data_source: FinancialDataSource = MultiMarketDataSource()
 
 # --- Get current date for system prompt ---
 current_date = datetime.now().strftime("%Y-%m-%d")
@@ -60,6 +61,7 @@ register_macroeconomic_tools(app, active_data_source)
 register_date_utils_tools(app, active_data_source)
 register_analysis_tools(app, active_data_source)
 register_news_crawler_tools(app, active_data_source)
+register_hk_us_macroeconomic_tools(app, active_data_source)
 
 # --- Main Execution Block ---
 if __name__ == "__main__":

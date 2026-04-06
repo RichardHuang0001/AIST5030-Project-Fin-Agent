@@ -39,6 +39,8 @@ def check_imports() -> list[tuple[str, bool, str]]:
         "bs4",
         "mcp",
         "tabulate",
+        "yfinance",
+        "exchange_calendars",
     ]
     results: list[tuple[str, bool, str]] = []
     for module_name in modules:
@@ -110,6 +112,68 @@ def run_data_checks(with_news: bool) -> list[tuple[str, bool, str]]:
     return checks
 
 
+def run_multi_market_checks() -> list[tuple[str, bool, str]]:
+    """MultiMarketDataSource：港美股 K 线、日历、财报、分红、行业、标普成分（需外网）。"""
+    from src.multi_market_data_source import MultiMarketDataSource
+
+    m = MultiMarketDataSource()
+    checks: list[tuple[str, bool, str]] = []
+    samples = [
+        (
+            "mm_get_historical_k_data_AAPL",
+            lambda: m.get_historical_k_data(
+                code="AAPL",
+                start_date="2024-01-02",
+                end_date="2024-01-31",
+                frequency="d",
+                adjust_flag="3",
+            ),
+        ),
+        (
+            "mm_get_stock_basic_info_0700",
+            lambda: m.get_stock_basic_info("0700.HK"),
+        ),
+        (
+            "mm_get_trade_dates_XHKG",
+            lambda: m.get_trade_dates(
+                start_date="2024-01-02",
+                end_date="2024-01-10",
+                exchange="XHKG",
+            ),
+        ),
+        (
+            "mm_get_income_statement_AAPL",
+            lambda: m.get_income_statement("AAPL", period="quarterly"),
+        ),
+        (
+            "mm_get_dividend_AAPL",
+            lambda: m.get_dividend_data("AAPL", "2023"),
+        ),
+        (
+            "mm_get_stock_industry_AAPL",
+            lambda: m.get_stock_industry(code="AAPL"),
+        ),
+        (
+            "mm_get_index_constituents_SP500",
+            lambda: m.get_index_constituents("SPY"),
+        ),
+    ]
+
+    for name, func in samples:
+        try:
+            result = func()
+            if hasattr(result, "empty"):
+                row_count = len(result)
+                message = f"ok, rows={row_count}"
+                checks.append((name, row_count > 0, message))
+            else:
+                checks.append((name, False, "unexpected return type"))
+        except Exception as exc:
+            checks.append((name, False, str(exc)))
+
+    return checks
+
+
 def check_server_build() -> tuple[bool, str]:
     try:
         module = importlib.import_module("mcp_server")
@@ -127,6 +191,11 @@ def main() -> int:
         "--with-news",
         action="store_true",
         help="附带测试新闻抓取链路；此项更慢且受外网/反爬影响",
+    )
+    parser.add_argument(
+        "--with-multimarket",
+        action="store_true",
+        help="附带测试港股/美股与 MultiMarketDataSource（需外网与 yfinance）",
     )
     args = parser.parse_args()
 
@@ -151,6 +220,14 @@ def main() -> int:
         print(f"[{mark}] {name}: {detail}")
         if not ok:
             failures += 1
+
+    if args.with_multimarket:
+        print("\n== 4. MultiMarket 港美股 / 日历 / 财报 检查 ==")
+        for name, ok, detail in run_multi_market_checks():
+            mark = "PASS" if ok else "FAIL"
+            print(f"[{mark}] {name}: {detail}")
+            if not ok:
+                failures += 1
 
     print("\n== 结果 ==")
     if failures == 0:

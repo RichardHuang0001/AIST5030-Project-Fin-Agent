@@ -5,6 +5,7 @@
 import logging
 from datetime import datetime, timedelta
 import calendar
+from typing import Optional
 
 from mcp.server.fastmcp import FastMCP
 from src.data_source_interface import FinancialDataSource
@@ -35,22 +36,30 @@ def register_date_utils_tools(app: FastMCP, active_data_source: FinancialDataSou
     #     return current_date
 
     @app.tool()
-    def get_latest_trading_date() -> str:
+    def get_latest_trading_date(exchange: Optional[str] = None) -> str:
         """
-        获取最近的交易日期。如果当天是交易日，则返回当天日期；否则返回最近的交易日。
+        获取最近一个交易日（小于等于今天）。
 
-        Returns:
-            最近的交易日期，格式为'YYYY-MM-DD'。
+        参数:
+            exchange: None 表示 A 股（上证/深证共用 Baostock 日历）；
+                      港股 'XHKG' 或 'HKEX'；美股 'XNYS' 或 'XNAS'。
+
+        返回:
+            'YYYY-MM-DD'
         """
-        logger.info("Tool 'get_latest_trading_date' called")
+        logger.info("Tool 'get_latest_trading_date' called exchange=%s", exchange or "A_share")
         try:
             today = datetime.now().strftime("%Y-%m-%d")
-            # 获取当前日期前后一周的交易日历
-            start_date = (datetime.now().replace(day=1)).strftime("%Y-%m-%d")
-            end_date = (datetime.now().replace(day=28)).strftime("%Y-%m-%d")
+            end_dt = datetime.now()
+            start_dt = end_dt - timedelta(days=60)
+            start_date = start_dt.strftime("%Y-%m-%d")
+            end_date = end_dt.strftime("%Y-%m-%d")
 
             df = active_data_source.get_trade_dates(
-                start_date=start_date, end_date=end_date)
+                start_date=start_date,
+                end_date=end_date,
+                exchange=exchange,
+            )
 
             # 筛选出最近的交易日
             valid_trading_days = df[df['is_trading_day']
