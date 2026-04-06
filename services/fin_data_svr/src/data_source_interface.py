@@ -86,8 +86,17 @@ class FinancialDataSource(ABC):
         pass
 
     @abstractmethod
-    def get_trade_dates(self, start_date: Optional[str] = None, end_date: Optional[str] = None) -> pd.DataFrame:
-        """Fetches trading dates information within a range."""
+    def get_trade_dates(
+        self,
+        start_date: Optional[str] = None,
+        end_date: Optional[str] = None,
+        exchange: Optional[str] = None,
+    ) -> pd.DataFrame:
+        """Fetches trading dates within a range.
+
+        exchange: None / CN / SSE / SZSE 等表示 A 股交易日历（Baostock）；
+        XHKG / XNYS / XNAS（及 HKEX、NYSE、NASDAQ 等别名）表示对应交易所日历。
+        """
         pass
 
     @abstractmethod

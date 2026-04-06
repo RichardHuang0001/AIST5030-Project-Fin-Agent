@@ -6,10 +6,15 @@ import logging
 from datetime import datetime, timedelta
 
 from mcp.server.fastmcp import FastMCP
-from src.data_source_interface import FinancialDataSource
+from src.data_source_interface import FinancialDataSource, NoDataFoundError
 from src.formatting.markdown_formatter import format_df_to_markdown
 
 logger = logging.getLogger(__name__)
+
+
+def _is_a_share_code(code: str) -> bool:
+    c = (code or "").strip().lower()
+    return c.startswith("sh.") or c.startswith("sz.")
 
 
 def register_analysis_tools(app: FastMCP, active_data_source: FinancialDataSource):
@@ -27,11 +32,11 @@ def register_analysis_tools(app: FastMCP, active_data_source: FinancialDataSourc
         提供基于数据的股票分析报告，而非投资建议。
 
         参数:
-            code: 股票代码，如'sh.600000'
-            analysis_type: 分析类型，可选'fundamental'(基本面)、'technical'(技术面)或'comprehensive'(综合)
+            code: A 股如 'sh.600000'；港股/美股如 '0700.HK'、'AAPL'
+            analysis_type: 'fundamental'(基本面)、'technical'(技术面)或'comprehensive'(综合)
 
         返回:
-            数据驱动的分析报告，包含关键财务指标、历史表现和同行业比较
+            数据驱动的分析报告（A 股用 Baostock 季报指标；港美股用 yfinance 报表摘要 + 行情）
         """
         logger.info(
             f"Tool 'get_stock_analysis' called for {code}, type={analysis_type}")
@@ -40,24 +45,34 @@ def register_analysis_tools(app: FastMCP, active_data_source: FinancialDataSourc
         try:
             # 获取基本信息
             basic_info = active_data_source.get_stock_basic_info(code=code)
+            a_share = _is_a_share_code(code)
+            profit_data = growth_data = balance_data = dupont_data = None
+            income_head = None
 
             # 根据分析类型获取不同数据
             if analysis_type in ["fundamental", "comprehensive"]:
-                # 获取最近一个季度财务数据
-                recent_year = datetime.now().strftime("%Y")
-                recent_quarter = (datetime.now().month - 1) // 3 + 1
-                if recent_quarter < 1:  # 处理年初可能出现的边界情况
-                    recent_year = str(int(recent_year) - 1)
-                    recent_quarter = 4
+                if a_share:
+                    recent_year = datetime.now().strftime("%Y")
+                    recent_quarter = (datetime.now().month - 1) // 3 + 1
+                    if recent_quarter < 1:
+                        recent_year = str(int(recent_year) - 1)
+                        recent_quarter = 4
 
-                profit_data = active_data_source.get_profit_data(
-                    code=code, year=recent_year, quarter=recent_quarter)
-                growth_data = active_data_source.get_growth_data(
-                    code=code, year=recent_year, quarter=recent_quarter)
-                balance_data = active_data_source.get_balance_data(
-                    code=code, year=recent_year, quarter=recent_quarter)
-                dupont_data = active_data_source.get_dupont_data(
-                    code=code, year=recent_year, quarter=recent_quarter)
+                    profit_data = active_data_source.get_profit_data(
+                        code=code, year=recent_year, quarter=recent_quarter)
+                    growth_data = active_data_source.get_growth_data(
+                        code=code, year=recent_year, quarter=recent_quarter)
+                    balance_data = active_data_source.get_balance_data(
+                        code=code, year=recent_year, quarter=recent_quarter)
+                    dupont_data = active_data_source.get_dupont_data(
+                        code=code, year=recent_year, quarter=recent_quarter)
+                else:
+                    try:
+                        income_head = active_data_source.get_income_statement(
+                            code=code, period="quarterly"
+                        )
+                    except NoDataFoundError as e:
+                        logger.warning("No income statement for %s: %s", code, e)
 
             if analysis_type in ["technical", "comprehensive"]:
                 # 获取历史价格
@@ -81,40 +96,46 @@ def register_analysis_tools(app: FastMCP, active_data_source: FinancialDataSourc
                 report += f"- 上市日期: {basic_info['ipoDate'].values[0] if 'ipoDate' in basic_info.columns else '未知'}\n\n"
 
             # 添加基本面分析
-            if analysis_type in ["fundamental", "comprehensive"] and not profit_data.empty:
-                report += f"## 基本面指标分析 ({recent_year}年第{recent_quarter}季度)\n\n"
+            if analysis_type in ["fundamental", "comprehensive"]:
+                if a_share and profit_data is not None and not profit_data.empty:
+                    report += f"## 基本面指标分析 ({recent_year}年第{recent_quarter}季度)\n\n"
 
-                # 盈利能力
-                report += "### 盈利能力指标\n"
-                if not profit_data.empty and 'roeAvg' in profit_data.columns:
-                    roe = profit_data['roeAvg'].values[0]
-                    report += f"- ROE(净资产收益率): {roe}%\n"
-                if not profit_data.empty and 'npMargin' in profit_data.columns:
-                    npm = profit_data['npMargin'].values[0]
-                    report += f"- 销售净利率: {npm}%\n"
+                    report += "### 盈利能力指标\n"
+                    if 'roeAvg' in profit_data.columns:
+                        roe = profit_data['roeAvg'].values[0]
+                        report += f"- ROE(净资产收益率): {roe}%\n"
+                    if 'npMargin' in profit_data.columns:
+                        npm = profit_data['npMargin'].values[0]
+                        report += f"- 销售净利率: {npm}%\n"
 
-                # 成长能力
-                if not growth_data.empty:
-                    report += "\n### 成长能力指标\n"
-                    if 'YOYEquity' in growth_data.columns:
-                        equity_growth = growth_data['YOYEquity'].values[0]
-                        report += f"- 净资产同比增长: {equity_growth}%\n"
-                    if 'YOYAsset' in growth_data.columns:
-                        asset_growth = growth_data['YOYAsset'].values[0]
-                        report += f"- 总资产同比增长: {asset_growth}%\n"
-                    if 'YOYNI' in growth_data.columns:
-                        ni_growth = growth_data['YOYNI'].values[0]
-                        report += f"- 净利润同比增长: {ni_growth}%\n"
+                    if growth_data is not None and not growth_data.empty:
+                        report += "\n### 成长能力指标\n"
+                        if 'YOYEquity' in growth_data.columns:
+                            equity_growth = growth_data['YOYEquity'].values[0]
+                            report += f"- 净资产同比增长: {equity_growth}%\n"
+                        if 'YOYAsset' in growth_data.columns:
+                            asset_growth = growth_data['YOYAsset'].values[0]
+                            report += f"- 总资产同比增长: {asset_growth}%\n"
+                        if 'YOYNI' in growth_data.columns:
+                            ni_growth = growth_data['YOYNI'].values[0]
+                            report += f"- 净利润同比增长: {ni_growth}%\n"
 
-                # 偿债能力
-                if not balance_data.empty:
-                    report += "\n### 偿债能力指标\n"
-                    if 'currentRatio' in balance_data.columns:
-                        current_ratio = balance_data['currentRatio'].values[0]
-                        report += f"- 流动比率: {current_ratio}\n"
-                    if 'assetLiabRatio' in balance_data.columns:
-                        debt_ratio = balance_data['assetLiabRatio'].values[0]
-                        report += f"- 资产负债率: {debt_ratio}%\n"
+                    if balance_data is not None and not balance_data.empty:
+                        report += "\n### 偿债能力指标\n"
+                        if 'currentRatio' in balance_data.columns:
+                            current_ratio = balance_data['currentRatio'].values[0]
+                            report += f"- 流动比率: {current_ratio}\n"
+                        if 'assetLiabRatio' in balance_data.columns:
+                            debt_ratio = balance_data['assetLiabRatio'].values[0]
+                            report += f"- 资产负债率: {debt_ratio}%\n"
+                elif not a_share:
+                    report += "## 基本面（港美股 / yfinance）\n\n"
+                    if income_head is not None and not income_head.empty:
+                        report += "以下为最近若干报告期的利润表摘要（列较多，已截断前 8 行）：\n\n"
+                        report += format_df_to_markdown(income_head.head(8), max_rows=8)
+                        report += "\n\n完整数据请使用 get_income_statement 工具。\n"
+                    else:
+                        report += "（暂无可用季度利润表数据，可稍后重试或检查代码是否有效。）\n"
 
             # 添加技术面分析
             if analysis_type in ["technical", "comprehensive"] and not price_data.empty:
@@ -141,18 +162,21 @@ def register_analysis_tools(app: FastMCP, active_data_source: FinancialDataSourc
                         else:
                             report += f"  (当前价格低于20日均线 {((ma20/float(latest_price))-1)*100:.2f}%)\n"
 
-            # 添加行业比较分析
+            # 添加行业比较分析（仅 A 股全市场行业表）
             try:
-                if not basic_info.empty and 'industry' in basic_info.columns:
+                if (
+                    a_share
+                    and not basic_info.empty
+                    and 'industry' in basic_info.columns
+                ):
                     industry = basic_info['industry'].values[0]
                     industry_stocks = active_data_source.get_stock_industry(
                         date=None)
                     if not industry_stocks.empty:
-                        same_industry = industry_stocks[industry_stocks['industry'] == industry]
+                        same_industry = industry_stocks[
+                            industry_stocks['industry'] == industry]
                         report += f"\n## 行业比较 ({industry})\n"
                         report += f"- 同行业股票数量: {len(same_industry)}\n"
-
-                        # 这里可以添加更多行业比较数据
             except Exception as e:
                 logger.warning(f"获取行业比较数据失败: {e}")
 

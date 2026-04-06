@@ -151,8 +151,13 @@ class BaostockDataSource(FinancialDataSource):
         # Baostock期望这里的日期格式为YYYY
         return fetch_macro_data(bs.query_money_supply_data_year, "Yearly Money Supply", start_date, end_date)
 
-    def get_trade_dates(self, start_date: Optional[str] = None, end_date: Optional[str] = None) -> pd.DataFrame:
-        """获取指定时间范围内的交易日历数据"""
+    def get_trade_dates(
+        self,
+        start_date: Optional[str] = None,
+        end_date: Optional[str] = None,
+        exchange: Optional[str] = None,
+    ) -> pd.DataFrame:
+        """获取指定时间范围内的交易日历数据（A 股；exchange 参数忽略）。"""
         return fetch_macro_data(bs.query_trade_dates, "Trade Dates", start_date, end_date)
 
     def get_historical_k_data(
@@ -357,6 +362,27 @@ class BaostockDataSource(FinancialDataSource):
             "All Stock List",
             day=date
         )
+
+    def get_income_statement(self, code: str, period: str = "quarterly") -> pd.DataFrame:
+        raise NoDataFoundError(
+            "get_income_statement 仅适用于港股/美股；A 股请使用 get_profit_data 等 Baostock 财报工具。"
+        )
+
+    def get_balance_sheet_statement(self, code: str, period: str = "quarterly") -> pd.DataFrame:
+        raise NoDataFoundError(
+            "get_balance_sheet_statement 仅适用于港股/美股；A 股请使用 get_balance_data 等工具。"
+        )
+
+    def get_cash_flow_statement(self, code: str, period: str = "quarterly") -> pd.DataFrame:
+        raise NoDataFoundError(
+            "get_cash_flow_statement 仅适用于港股/美股；A 股请使用 get_cash_flow_data 等工具。"
+        )
+
+    def get_index_constituents(self, symbol: str) -> pd.DataFrame:
+        raise NoDataFoundError(
+            "get_index_constituents 用于恒生(^HSI)或标普500(^GSPC/SPY)等；A 股指数请用 get_hs300_stocks 等工具。"
+        )
+
     # 新增爬虫功能
     def crawl_news(self, query: str, top_k: int = 10) -> str:
         """
@@ -372,9 +398,10 @@ class BaostockDataSource(FinancialDataSource):
         try:
             
             
-            # 加载风险模型和情感模型
-            risk_model, risk_tokenizer = self._load_risk_model()
-            sentiment_model, sentiment_tokenizer = self._load_sentiment_model()
+            # 加载风险模型和情感模型（使用共享分析模块）
+            from .news_ai_analyzer import load_risk_model, load_sentiment_model
+            risk_model, risk_tokenizer = load_risk_model()
+            sentiment_model, sentiment_tokenizer = load_sentiment_model()
             
             # 使用百度新闻搜索（更容易绕过反爬）
             import urllib.parse
@@ -522,9 +549,10 @@ class BaostockDataSource(FinancialDataSource):
                     if not full_content:
                         full_content = abstract
                     
-                    # 使用模型分析内容
-                    risk_analysis = self._analyze_risk(full_content, risk_model, risk_tokenizer) if risk_model else "未分析"
-                    sentiment_analysis = self._analyze_sentiment(full_content, sentiment_model, sentiment_tokenizer) if sentiment_model else "未分析"
+                    # 使用共享分析模块
+                    from .news_ai_analyzer import analyze_risk, analyze_sentiment
+                    risk_analysis = analyze_risk(full_content, risk_model, risk_tokenizer) if risk_model else "未分析"
+                    sentiment_analysis = analyze_sentiment(full_content, sentiment_model, sentiment_tokenizer) if sentiment_model else "未分析"
                     
                     results.append({
                         'title': title,
@@ -597,9 +625,10 @@ class BaostockDataSource(FinancialDataSource):
                         if not full_content:
                             full_content = abstract
                         
-                        # 使用模型分析内容
-                        risk_analysis = self._analyze_risk(full_content, risk_model, risk_tokenizer) if risk_model else "未分析"
-                        sentiment_analysis = self._analyze_sentiment(full_content, sentiment_model, sentiment_tokenizer) if sentiment_model else "未分析"
+                        # 使用共享分析模块
+                        from .news_ai_analyzer import analyze_risk, analyze_sentiment
+                        risk_analysis = analyze_risk(full_content, risk_model, risk_tokenizer) if risk_model else "未分析"
+                        sentiment_analysis = analyze_sentiment(full_content, sentiment_model, sentiment_tokenizer) if sentiment_model else "未分析"
                         
                         results.append({
                             'title': title,

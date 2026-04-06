@@ -6,7 +6,7 @@ from typing import List, Optional
 
 from mcp.server.fastmcp import FastMCP
 from src.data_source_interface import FinancialDataSource
-from src.tools.base import call_financial_data_tool
+from src.tools.base import call_financial_data_tool, safe_data_source_call
 
 logger = logging.getLogger(__name__)
 
@@ -228,5 +228,68 @@ def register_financial_report_tools(app: FastMCP, active_data_source: FinancialD
             code,
             start_date=start_date,
             end_date=end_date
+        )
+
+    @app.tool()
+    def get_income_statement(code: str, period: str = "quarterly") -> str:
+        """
+        获取港股/美股的利润表（来自 yfinance；列结构与 A 股 Baostock 季报工具不同）。
+
+        参数:
+            code: 例如 'AAPL'、'0700.HK'（A 股请用 get_profit_data 等工具）
+            period: 'quarterly' 或 'annual'
+
+        返回:
+            按报告期分行的 Markdown 表（含 code、period_end 及各科目列）
+        """
+        p = (period or "quarterly").lower()
+        if p not in ("quarterly", "annual"):
+            return "Error: period must be 'quarterly' or 'annual'."
+        return safe_data_source_call(
+            "get_income_statement",
+            active_data_source.get_income_statement,
+            "利润表",
+            code=code,
+            period=p,
+        )
+
+    @app.tool()
+    def get_balance_sheet_statement(code: str, period: str = "quarterly") -> str:
+        """
+        获取港股/美股的资产负债表（yfinance）。
+
+        参数:
+            code: 例如 'AAPL'、'0700.HK'
+            period: 'quarterly' 或 'annual'
+        """
+        p = (period or "quarterly").lower()
+        if p not in ("quarterly", "annual"):
+            return "Error: period must be 'quarterly' or 'annual'."
+        return safe_data_source_call(
+            "get_balance_sheet_statement",
+            active_data_source.get_balance_sheet_statement,
+            "资产负债表",
+            code=code,
+            period=p,
+        )
+
+    @app.tool()
+    def get_cash_flow_statement(code: str, period: str = "quarterly") -> str:
+        """
+        获取港股/美股的现金流量表（yfinance）。
+
+        参数:
+            code: 例如 'AAPL'、'0700.HK'
+            period: 'quarterly' 或 'annual'
+        """
+        p = (period or "quarterly").lower()
+        if p not in ("quarterly", "annual"):
+            return "Error: period must be 'quarterly' or 'annual'."
+        return safe_data_source_call(
+            "get_cash_flow_statement",
+            active_data_source.get_cash_flow_statement,
+            "现金流量表",
+            code=code,
+            period=p,
         )
 
